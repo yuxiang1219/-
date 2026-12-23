@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pulse Dash 脈衝閃避</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131b33;
+      --text: #eef2ff;
+      --muted: #9aa7d1;
+      --accent: #38bdf8;
+      --gem: #fbbf24;
+      --hazard: #f43f5e;
+      --border: rgba(255, 255, 255, 0.14);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 16px;
+      background: radial-gradient(circle at top, #172554, var(--bg) 65%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+    }
+
+    .topbar {
+      width: min(560px, 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(19, 27, 51, 0.85);
+      backdrop-filter: blur(8px);
+    }
+
+    .title {
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.4px;
+    }
+
+    .stats {
+      display: flex;
+      gap: 14px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .stats strong { color: var(--text); }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    button {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      background: #1e293b;
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    button:hover { border-color: var(--accent); }
+
+    .stage-wrap {
+      position: relative;
+      width: min(560px, 100%);
+      aspect-ratio: 4 / 3;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      background: #070b16;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 20px;
+      text-align: center;
+      background: rgba(7, 11, 22, 0.78);
+    }
+
+    .overlay.show { display: flex; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(0, 0, 0, 0.7);
+      z-index: 40;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: min(480px, 100%);
+      padding: 20px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      line-height: 1.65;
+    }
+
+    .modal h2 { margin: 0 0 10px; font-size: 18px; }
+    .modal ul { margin: 8px 0 14px; padding-left: 20px; color: var(--muted); }
+    .modal li strong { color: var(--text); }
+    .modal a { color: var(--accent); word-break: break-all; }
+
+    .footer-note {
+      width: min(560px, 100%);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="title">Pulse Dash 脈衝閃避</div>
+    <div class="stats">
+      <div>分數 <strong id="score">0</strong></div>
+      <div>最高 <strong id="best">0</strong></div>
+      <div>生命 <strong id="lives">3</strong></div>
+    </div>
+    <div class="actions">
+      <button type="button" id="pauseBtn">暫停</button>
+      <button type="button" id="helpBtn">玩法說明</button>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <canvas id="game" width="640" height="480"></canvas>
+    <div id="overlay" class="overlay show">
+      <h2 id="overlayTitle" style="margin:0;">準備好了嗎？</h2>
+      <p id="overlayDesc" style="margin:0;color:#cbd5e1;max-width:360px;">
+        移動核心收集金色能量晶體，避開紅色脈衝障礙；按「玩法說明」可看完整規則。
+      </p>
+      <button type="button" id="startBtn" style="background:#0284c7;border-color:#38bdf8;">開始遊戲</button>
+    </div>
+  </div>
+
+  <div class="footer-note">
+    <span>操作：方向鍵 / WASD / 滑鼠或觸控拖曳｜P 暫停</span>
+    <span>單檔內建說明與網址</span>
+  </div>
+
+  <!-- 同檔內建遊戲玩法說明 -->
+  <div id="helpModal" class="modal-backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpHeading">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2 id="helpHeading">遊戲玩法說明</h2>
+        <button type="button" id="closeHelpBtn">關閉</button>
+      </div>
+      <ul>
+        <li><strong>目標：</strong>控制發光核心收集金色晶體加分，同時閃避紅色障礙物。</li>
+        <li><strong>操作方式：</strong>電腦可用方向鍵或 <code>WASD</code>，也可用滑鼠/觸控直接拖曳；按 <code>P</code> 暫停。</li>
+        <li><strong>計分與生命：</strong>每顆晶體 +10 分；撞到紅色障礙物扣 1 條生命（共 3 條），歸零即結束。</li>
+      </ul>
+      <div style="font-size:13px;color:var(--muted);">
+        GitHub Pages 連結：
+        <a href="https://yuxiang1219.github.io/homework3/" target="_blank" rel="noopener">
+          https://yuxiang1219.github.io/homework3/
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const bestEl = document.getElementById('best');
+    const livesEl = document.getElementById('lives');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlayDesc = document.getElementById('overlayDesc');
+    const startBtn = document.getElementById('startBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const helpBtn = document.getElementById('helpBtn');
+    const closeHelpBtn = document.getElementById('closeHelpBtn');
+    const helpModal = document.getElementById('helpModal');
+
+    const BEST_KEY = 'pulse_dash_best_v1';
+    let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
+    bestEl.textContent = bestScore;
+
+    const keys = new Set();
+    let state = 'idle'; // idle | playing | paused | gameover
+    let score = 0;
+    let lives = 3;
+    let spawnTimer = 0;
+    let invuln = 0;
+
+    const player = { x: canvas.width / 2, y: canvas.height - 70, r: 16, speed: 340 };
+    const items = [];
+
+    function resetGame() {
+      score = 0;
+      lives = 3;
+      spawnTimer = 0;
+      invuln = 0;
+      items.length = 0;
+      player.x = canvas.width / 2;
+      player.y = canvas.height - 70;
+      syncHud();
+    }
+
+    function syncHud() {
+      scoreEl.textContent = score;
+      bestEl.textContent = bestScore;
+      livesEl.textContent = lives;
+    }
+
+    function startGame() {
+      resetGame();
+      state = 'playing';
+      overlay.classList.remove('show');
+      pauseBtn.textContent = '暫停';
+    }
+
+    function togglePause() {
+      if (state === 'playing') {
+        state = 'paused';
+        overlayTitle.textContent = '已暫停';
+        overlayDesc.textContent = '按「繼續遊戲」或 P 鍵回到戰場。';
+        startBtn.textContent = '繼續遊戲';
+        overlay.classList.add('show');
+        pauseBtn.textContent = '繼續';
+      } else if (state === 'paused') {
+        state = 'playing';
+        overlay.classList.remove('show');
+        pauseBtn.textContent = '暫停';
+      }
+    }
+
+    function setHelp(open) {
+      helpModal.classList.toggle('open', open);
+      helpModal.setAttribute('aria-hidden', String(!open));
+      if (open && state === 'playing') togglePause();
+    }
+
+    startBtn.addEventListener('click', () => {
+      if (state === 'paused') {
+        togglePause();
+      } else {
+        startGame();
+      }
+    });
+
+    pauseBtn.addEventListener('click', togglePause);
+    helpBtn.addEventListener('click', () => setHelp(true));
+    closeHelpBtn.addEventListener('click', () => setHelp(false));
+    helpModal.addEventListener('click', (e) => {
+      if (e.target === helpModal) setHelp(false);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (helpModal.classList.contains('open')) {
+        if (e.key === 'Escape') setHelp(false);
+        return;
+      }
+      if (e.key.toLowerCase() === 'p') {
+        togglePause();
+        return;
+      }
+      keys.add(e.key.toLowerCase());
+    });
+
+    window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+
+    function moveByPointer(clientX, clientY) {
+      if (state !== 'playing') return;
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      player.x = Math.max(player.r, Math.min(canvas.width - player.r, (clientX - rect.left) * scaleX));
+      player.y = Math.max(player.r, Math.min(canvas.height - player.r, (clientY - rect.top) * scaleY));
+    }
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.buttons > 0 || e.pointerType === 'touch') moveByPointer(e.clientX, e.clientY);
+    });
+
+    function spawnItem() {
+      const isGem = Math.random() < 0.55;
+      items.push({
+        type: isGem ? 'gem' : 'hazard',
+        x: 24 + Math.random() * (canvas.width - 48),
+        y: -20,
+        r: isGem ? 11 : 15,
+        vy: (isGem ? 150 : 190) + Math.min(180, score * 1.2) + Math.random() * 60
+      });
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (state === 'playing') {
+        let dx = 0, dy = 0;
+        if (keys.has('arrowleft') || keys.has('a')) dx -= 1;
+        if (keys.has('arrowright') || keys.has('d')) dx += 1;
+        if (keys.has('arrowup') || keys.has('w')) dy -= 1;
+        if (keys.has('arrowdown') || keys.has('s')) dy += 1;
+
+        if (dx || dy) {
+          const len = Math.hypot(dx, dy);
+          player.x += (dx / len) * player.speed * dt;
+          player.y += (dy / len) * player.speed * dt;
+        }
+        player.x = Math.max(player.r, Math.min(canvas.width - player.r, player.x));
+        player.y = Math.max(player.r, Math.min(canvas.height - player.r, player.y));
+
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnItem();
+          spawnTimer = Math.max(0.28, 0.72 - score * 0.004);
+        }
+
+        if (invuln > 0) invuln -= dt;
+
+        for (let i = items.length - 1; i >= 0; i--) {
+          const it = items[i];
+          it.y += it.vy * dt;
+
+          const dist = Math.hypot(it.x - player.x, it.y - player.y);
+          if (dist < it.r + player.r) {
+            if (it.type === 'gem') {
+              score += 10;
+              if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem(BEST_KEY, String(bestScore));
+              }
+              syncHud();
+            } else if (invuln <= 0) {
+              lives -= 1;
+              invuln = 1.0;
+              syncHud();
+              if (lives <= 0) {
+                state = 'gameover';
+                overlayTitle.textContent = '遊戲結束';
+                overlayDesc.textContent = `本次得分 ${score} 分，最高紀錄 ${bestScore} 分。`;
+                startBtn.textContent = '再玩一次';
+                overlay.classList.add('show');
+              }
+            }
+            items.splice(i, 1);
+            continue;
+          }
+
+          if (it.y > canvas.height + 30) items.splice(i, 1);
+        }
+      }
+
+      // 繪製畫面
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 背景格線
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < canvas.width; x += 40) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += 40) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+      }
+
+      // 掉落物
+      for (const it of items) {
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+        ctx.fillStyle = it.type === 'gem' ? '#fbbf24' : '#f43f5e';
+        ctx.fill();
+      }
+
+      // 玩家核心
+      ctx.save();
+      if (invuln > 0 && Math.floor(invuln * 12) % 2 === 0) ctx.globalAlpha = 0.4;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fill();
+      ctx.restore();
+
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
